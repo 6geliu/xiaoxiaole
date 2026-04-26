@@ -644,7 +644,17 @@
                 for (let col = 0; col < 8; col++) {
                     const tile = document.createElement('div');
                     tile.className = 'tile';
-                    const randomTile = tiles[Math.floor(Math.random() * tiles.length)];
+
+                    // 增加连续相同水果的概率
+                    let randomTile;
+                    if (col > 0 && Math.random() < 0.3) { // 30%的概率与前一个相同
+                        randomTile = board[row][col - 1];
+                    } else if (row > 0 && Math.random() < 0.2) { // 20%的概率与上方相同
+                        randomTile = board[row - 1][col];
+                    } else {
+                        randomTile = tiles[Math.floor(Math.random() * tiles.length)];
+                    }
+
                     tile.textContent = randomTile;
                     tile.dataset.row = row;
                     tile.dataset.col = col;
@@ -666,7 +676,17 @@
                     for (let col = 0; col < 8; col++) {
                         const tile = document.createElement('div');
                         tile.className = 'tile';
-                        const randomTile = tiles[Math.floor(Math.random() * tiles.length)];
+
+                        // 增加连续相同水果的概率
+                        let randomTile;
+                        if (col > 0 && Math.random() < 0.3) { // 30%的概率与前一个相同
+                            randomTile = board[row][col - 1];
+                        } else if (row > 0 && Math.random() < 0.2) { // 20%的概率与上方相同
+                            randomTile = board[row - 1][col];
+                        } else {
+                            randomTile = tiles[Math.floor(Math.random() * tiles.length)];
+                        }
+
                         tile.textContent = randomTile;
                         tile.dataset.row = row;
                         tile.dataset.col = col;
@@ -742,20 +762,61 @@
         function findMatches() {
             const matches = [];
 
-            // 检查行匹配
+            // 检查行匹配（支持3个及以上）
             for (let row = 0; row < 8; row++) {
-                for (let col = 0; col < 6; col++) {
-                    if (board[row][col] === board[row][col + 1] && board[row][col] === board[row][col + 2]) {
-                        matches.push({ type: 'row', row, col, length: 3 });
+                let currentFruit = board[row][0];
+                let count = 1;
+
+                for (let col = 1; col < 8; col++) {
+                    if (board[row][col] === currentFruit) {
+                        count++;
+                    } else {
+                        if (count >= 3) {
+                            matches.push({ type: 'row', row, col: col - count, length: count });
+                        }
+                        currentFruit = board[row][col];
+                        count = 1;
                     }
+                }
+
+                // 检查最后一组
+                if (count >= 3) {
+                    matches.push({ type: 'row', row, col: 8 - count, length: count });
                 }
             }
 
-            // 检查列匹配
+            // 检查列匹配（支持3个及以上）
             for (let col = 0; col < 8; col++) {
-                for (let row = 0; row < 6; row++) {
-                    if (board[row][col] === board[row + 1][col] && board[row][col] === board[row + 2][col]) {
-                        matches.push({ type: 'col', row, col, length: 3 });
+                let currentFruit = board[0][col];
+                let count = 1;
+
+                for (let row = 1; row < 8; row++) {
+                    if (board[row][col] === currentFruit) {
+                        count++;
+                    } else {
+                        if (count >= 3) {
+                            matches.push({ type: 'col', row: row - count, col, length: count });
+                        }
+                        currentFruit = board[row][col];
+                        count = 1;
+                    }
+                }
+
+                // 检查最后一组
+                if (count >= 3) {
+                    matches.push({ type: 'col', row: 8 - count, col, length: count });
+                }
+            }
+
+            // 检查2x2正方形匹配
+            for (let row = 0; row < 7; row++) {
+                for (let col = 0; col < 7; col++) {
+                    const fruit = board[row][col];
+                    if (fruit &&
+                        board[row][col + 1] === fruit &&
+                        board[row + 1][col] === fruit &&
+                        board[row + 1][col + 1] === fruit) {
+                        matches.push({ type: 'square', row, col, length: 4 });
                     }
                 }
             }
@@ -764,54 +825,98 @@
         }
 
         function processMatches(matches) {
-            // 标记匹配的 tiles
+            // 标记匹配的 tiles 及其相邻的相同水果
+            const allMatches = [];
+
+            // 收集所有匹配的水果
             matches.forEach(match => {
                 if (match.type === 'row') {
                     for (let i = 0; i < match.length; i++) {
-                        const tile = document.querySelector(`.tile[data-row="${match.row}"][data-col="${match.col + i}"]`);
-                        tile.classList.add('matching');
+                        const row = match.row;
+                        const col = match.col + i;
+                        allMatches.push({ row, col, fruit: board[row][col] });
                     }
-                } else {
+                } else if (match.type === 'col') {
                     for (let i = 0; i < match.length; i++) {
-                        const tile = document.querySelector(`.tile[data-row="${match.row + i}"][data-col="${match.col}"]`);
-                        tile.classList.add('matching');
+                        const row = match.row + i;
+                        const col = match.col;
+                        allMatches.push({ row, col, fruit: board[row][col] });
+                    }
+                } else if (match.type === 'square') {
+                    // 处理 2x2 正方形匹配
+                    for (let i = 0; i < 2; i++) {
+                        for (let j = 0; j < 2; j++) {
+                            const row = match.row + i;
+                            const col = match.col + j;
+                            allMatches.push({ row, col, fruit: board[row][col] });
+                        }
                     }
                 }
             });
 
+            // 查找所有相邻的相同水果（包括交换后形成的连接）
+            const expandedMatches = [];
+            const visited = new Set();
+
+            function expandMatch(row, col, fruit) {
+                const key = `${row}-${col}`;
+                if (visited.has(key)) return;
+                if (row < 0 || row >= 8 || col < 0 || col >= 8) return;
+                if (board[row][col] !== fruit) return;
+
+                visited.add(key);
+                expandedMatches.push({ row, col, fruit });
+
+                // 检查上下左右相邻
+                const directions = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+                directions.forEach(([dr, dc]) => {
+                    expandMatch(row + dr, col + dc, fruit);
+                });
+            }
+
+            // 对每个匹配的水果进行扩展
+            allMatches.forEach(match => {
+                expandMatch(match.row, match.col, match.fruit);
+            });
+
+            // 标记所有匹配的 tiles
+            expandedMatches.forEach(match => {
+                const tile = document.querySelector(`.tile[data-row="${match.row}"][data-col="${match.col}"]`);
+                tile.classList.add('matching');
+            });
+
             // 计算得分
-            const matchCount = matches.reduce((total, match) => total + match.length, 0);
+            const matchCount = expandedMatches.length;
             const points = matchCount * 10 * level;
             score += points;
 
             // 延迟后移除匹配的 tiles 并在原有位置生成新的
             setTimeout(() => {
-                matches.forEach(match => {
-                    if (match.type === 'row') {
-                        for (let i = 0; i < match.length; i++) {
-                            // 在原有位置生成新水果
-                            const randomTile = tiles[Math.floor(Math.random() * tiles.length)];
-                            board[match.row][match.col + i] = randomTile;
-                            const tile = document.querySelector(`.tile[data-row="${match.row}"][data-col="${match.col + i}"]`);
-                            tile.textContent = randomTile;
-                            tile.classList.remove('matching');
-                        }
-                    } else {
-                        for (let i = 0; i < match.length; i++) {
-                            // 在原有位置生成新水果
-                            const randomTile = tiles[Math.floor(Math.random() * tiles.length)];
-                            board[match.row + i][match.col] = randomTile;
-                            const tile = document.querySelector(`.tile[data-row="${match.row + i}"][data-col="${match.col}"]`);
-                            tile.textContent = randomTile;
-                            tile.classList.remove('matching');
-                        }
-                    }
+                expandedMatches.forEach(match => {
+                    // 在原有位置生成新水果
+                    const randomTile = tiles[Math.floor(Math.random() * tiles.length)];
+                    board[match.row][match.col] = randomTile;
+                    const tile = document.querySelector(`.tile[data-row="${match.row}"][data-col="${match.col}"]`);
+                    tile.textContent = randomTile;
+                    tile.classList.remove('matching');
                 });
+
+                // 显示特效
+                if (expandedMatches.length >= 3) {
+                    createConfetti();
+                    createFireworks(window.innerWidth / 2, window.innerHeight / 2);
+                }
 
                 // 检查是否有新的匹配
                 const newMatches = findMatches();
                 if (newMatches.length > 0) {
                     processMatches(newMatches);
+                } else {
+                    // 检查是否有有效的移动
+                    if (!hasValidMoves()) {
+                        // 没有有效的移动，重新生成游戏板
+                        createBoard();
+                    }
                 }
 
                 updateGameInfo();
@@ -838,7 +943,63 @@
                 levelComplete();
             } else if (level < 11 && moves <= 0) {
                 gameOver();
+            } else if (!hasValidMoves()) {
+                // 没有有效的移动，重新生成游戏板
+                createBoard();
             }
+        }
+
+        function hasValidMoves() {
+            // 检查是否存在有效的移动（可以交换后形成匹配的水果对）
+            for (let row = 0; row < 8; row++) {
+                for (let col = 0; col < 8; col++) {
+                    // 检查右侧
+                    if (col < 7) {
+                        // 交换
+                        let temp = board[row][col];
+                        board[row][col] = board[row][col + 1];
+                        board[row][col + 1] = temp;
+
+                        // 检查是否有匹配
+                        if (findMatches().length > 0) {
+                            // 交换回来
+                            temp = board[row][col];
+                            board[row][col] = board[row][col + 1];
+                            board[row][col + 1] = temp;
+                            return true;
+                        }
+
+                        // 交换回来
+                        temp = board[row][col];
+                        board[row][col] = board[row][col + 1];
+                        board[row][col + 1] = temp;
+                    }
+
+                    // 检查下方
+                    if (row < 7) {
+                        // 交换
+                        let temp = board[row][col];
+                        board[row][col] = board[row + 1][col];
+                        board[row + 1][col] = temp;
+
+                        // 检查是否有匹配
+                        if (findMatches().length > 0) {
+                            // 交换回来
+                            temp = board[row][col];
+                            board[row][col] = board[row + 1][col];
+                            board[row + 1][col] = temp;
+                            return true;
+                        }
+
+                        // 交换回来
+                        temp = board[row][col];
+                        board[row][col] = board[row + 1][col];
+                        board[row + 1][col] = temp;
+                    }
+                }
+            }
+
+            return false;
         }
 
         function levelComplete() {
